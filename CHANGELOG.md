@@ -1,3 +1,9 @@
+## 1.0.2
+
+* Updated for live reading
+
+
+
 ## 1.0.1
 
 * Updated for better accessebility

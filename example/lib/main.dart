@@ -11,122 +11,114 @@ class MyApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Motion Sensors GGEZ',
+      title: 'Realtime Motion Sensors GGEZ',
       theme: ThemeData(useMaterial3: true, colorSchemeSeed: Colors.deepPurple),
-      home: const MotionSensorHomeScreen(),
+      home: const LiveSensorScreen(),
     );
   }
 }
 
-class MotionSensorHomeScreen extends StatefulWidget {
-  const MotionSensorHomeScreen({super.key});
+class LiveSensorScreen extends StatefulWidget {
+  const LiveSensorScreen({super.key});
 
   @override
-  State<MotionSensorHomeScreen> createState() => _MotionSensorHomeScreenState();
+  State<LiveSensorScreen> createState() => _LiveSensorScreenState();
 }
 
-class _MotionSensorHomeScreenState extends State<MotionSensorHomeScreen> {
-  bool _isLoading = false;
-
+class _LiveSensorScreenState extends State<LiveSensorScreen> {
   @override
   void initState() {
     super.initState();
-    _refreshAll();
+    // Start continuous 0.1s updates
+    MotionSensorAllGgez.startLiveUpdates();
   }
 
-  Future<void> _refreshAll() async {
-    setState(() => _isLoading = true);
-    await MotionSensorAllGgez.refreshSensors();
-    setState(() => _isLoading = false);
+  @override
+  void dispose() {
+    // Stop stream when leaving screen to save battery
+    MotionSensorAllGgez.stopLiveUpdates();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Global Motion Sensors'),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.refresh),
-            onPressed: _isLoading ? null : _refreshAll,
-          ),
-        ],
+        title: const Text('Live Motion Sensors (0.1s Updates)'),
       ),
-      body: _isLoading
-          ? const Center(child: CircularProgressIndicator())
-          : Padding(
-              padding: const EdgeInsets.all(16.0),
-              child: Column(
-                children: [
-                  const Text(
-                    'Accessing properties across separate classes directly via MotionSensorAllGgez:',
-                    style: TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 16),
-                  const Expanded(child: FirstPageWidget()),
-                  const Divider(),
-                  const Expanded(child: SecondPageWidget()),
-                ],
-              ),
+      body: Padding(
+        padding: const EdgeInsets.all(16.0),
+        child: Column(
+          children: [
+            // Efficient Widget #1 - Rebuilds ONLY when new data arrives
+            const AccelerometerDisplay(),
+            const SizedBox(height: 16),
+            // Efficient Widget #2 - Rebuilds ONLY when new data arrives
+            const GyroscopeDisplay(),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Display Widget 1: Accesses MotionSensorAllGgez.accelerometer without setState
+class AccelerometerDisplay extends StatelessWidget {
+  const AccelerometerDisplay({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<MotionSensorBundle>(
+      valueListenable: MotionSensorAllGgez.notifier,
+      builder: (context, bundle, child) {
+        // Direct static calls work cleanly inside the listener builder
+        final accel = MotionSensorAllGgez.accelerometer;
+        return Card(
+          color: Colors.deepPurple.shade50,
+          child: Padding(
+            padding: const EdgeInsets.all(16.0),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Accelerometer (Live 10Hz)', style: TextStyle(fontWeight: FontWeight.bold)),
+                Text('X: ${accel.x.toStringAsFixed(3)} m/s²'),
+                Text('Y: ${accel.y.toStringAsFixed(3)} m/s²'),
+                Text('Z: ${accel.z.toStringAsFixed(3)} m/s²'),
+              ],
             ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _isLoading ? null : _refreshAll,
-        icon: const Icon(Icons.sync),
-        label: const Text('Refresh All Sensors'),
-      ),
+          ),
+        );
+      },
     );
   }
 }
 
-/// Separate Widget/Page #1 - Reads Accelerometer directly
-class FirstPageWidget extends StatelessWidget {
-  const FirstPageWidget({super.key});
+/// Display Widget 2: Accesses MotionSensorAllGgez.gyroscope without setState
+class GyroscopeDisplay extends StatelessWidget {
+  const GyroscopeDisplay({super.key});
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      color: Colors.purple.shade50,
-      child: Padding(
-        padding: const EdgeInsets.all(16.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('Class 1: Accelerometer Page', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            const SizedBox(height: 8),
-            Text('Vendor: ${MotionSensorAllGgez.accelerometer.vendor}'),
-            Text('X Axis: ${MotionSensorAllGgez.accelerometer.x}'),
-            Text('Y Axis: ${MotionSensorAllGgez.accelerometer.y}'),
-            Text('Z Axis: ${MotionSensorAllGgez.accelerometer.z}'),
-            Text('Power: ${MotionSensorAllGgez.accelerometer.power} mA'),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// Separate Widget/Page #2 - Reads Gyroscope & Gravity directly
-class SecondPageWidget extends StatelessWidget {
-  const SecondPageWidget({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      color: Colors.blue.shade50,
-      child: Padding(
-        padding: const EdgeInsets.all(16.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('Class 2: Gyroscope & Gravity Page', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            const SizedBox(height: 8),
-            Text('Gyroscope Vendor: ${MotionSensorAllGgez.gyroscope.vendor}'),
-            Text('Gyroscope Speed X: ${MotionSensorAllGgez.gyroscope.x} rad/s'),
-            Text('Gravity Force Y: ${MotionSensorAllGgez.gravity.y} m/s²'),
-            Text('Linear Accel Z: ${MotionSensorAllGgez.linearAcceleration.z} m/s²'),
-          ],
-        ),
-      ),
+    return ValueListenableBuilder<MotionSensorBundle>(
+      valueListenable: MotionSensorAllGgez.notifier,
+      builder: (context, bundle, child) {
+        final gyro = MotionSensorAllGgez.gyroscope;
+        return Card(
+          color: Colors.blue.shade50,
+          child: Padding(
+            padding: const EdgeInsets.all(16.0),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Gyroscope (Live 10Hz)', style: TextStyle(fontWeight: FontWeight.bold)),
+                Text('X: ${gyro.x.toStringAsFixed(3)} rad/s'),
+                Text('Y: ${gyro.y.toStringAsFixed(3)} rad/s'),
+                Text('Z: ${gyro.z.toStringAsFixed(3)} rad/s'),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }

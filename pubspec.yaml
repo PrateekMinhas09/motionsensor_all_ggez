@@ -1,6 +1,6 @@
 name: motionsensor_all_ggez
 description: "A flutter plugin for ez access to all motion sensor details for android."
-version: 1.0.1
+version: 1.0.2
 homepage: https://github.com/PrateekMinhas09
 
 environment:

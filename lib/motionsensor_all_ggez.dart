@@ -1,6 +1,7 @@
+import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
-/// Represents physical capability metadata of an Android motion sensor.
 class SensorCapabilities {
   final String name;
   final String vendor;
@@ -48,7 +49,6 @@ class SensorCapabilities {
   }
 }
 
-/// Represents real-time data output emitted by a motion sensor event.
 class SensorReading {
   final List<double> values;
   final int accuracy;
@@ -75,7 +75,6 @@ class SensorReading {
   }
 }
 
-/// Node encapsulating availability, metadata, and readings for a specific motion sensor.
 class MotionSensorInfo {
   final bool isAvailable;
   final SensorCapabilities? capabilities;
@@ -87,7 +86,6 @@ class MotionSensorInfo {
     this.reading,
   });
 
-  // Direct property getters for static access anywhere in your app:
   double get x => reading?.x ?? 0.0;
   double get y => reading?.y ?? 0.0;
   double get z => reading?.z ?? 0.0;
@@ -100,11 +98,6 @@ class MotionSensorInfo {
   double get power => capabilities?.power ?? 0.0;
   double get resolution => capabilities?.resolution ?? 0.0;
   double get maximumRange => capabilities?.maximumRange ?? 0.0;
-  int get minDelay => capabilities?.minDelay ?? 0;
-  int get maxDelay => capabilities?.maxDelay ?? 0;
-  int get reportingMode => capabilities?.reportingMode ?? 0;
-  bool get isDirectChannelTypeSupported => capabilities?.isDirectChannelTypeSupported ?? false;
-  bool get isDynamicSensor => capabilities?.isDynamicSensor ?? false;
 
   factory MotionSensorInfo.fromMap(Map<dynamic, dynamic>? map) {
     if (map == null || map['isAvailable'] == false) {
@@ -122,7 +115,6 @@ class MotionSensorInfo {
   }
 }
 
-/// Container holding sensor state data.
 class MotionSensorBundle {
   final MotionSensorInfo accelerometer;
   final MotionSensorInfo accelerometerUncalibrated;
@@ -175,35 +167,45 @@ class MotionSensorBundle {
   }
 }
 
-/// Global static interface for `motionsensor_all_ggez`.
 class MotionSensorAllGgez {
   static const MethodChannel _channel = MethodChannel('motionsensor_all_ggez');
+  static const EventChannel _eventChannel = EventChannel('motionsensor_all_ggez/stream');
 
-  // Internal static cache
-  static MotionSensorBundle _currentBundle = MotionSensorBundle.empty();
+  /// Reactive Notifier updated every 0.1 seconds automatically
+  static final ValueNotifier<MotionSensorBundle> notifier = ValueNotifier(MotionSensorBundle.empty());
 
-  // Direct Static Getters: Type `MotionSensorAllGgez.accelerometer.x` anywhere!
-  static MotionSensorInfo get accelerometer => _currentBundle.accelerometer;
-  static MotionSensorInfo get accelerometerUncalibrated => _currentBundle.accelerometerUncalibrated;
-  static MotionSensorInfo get gyroscope => _currentBundle.gyroscope;
-  static MotionSensorInfo get gyroscopeUncalibrated => _currentBundle.gyroscopeUncalibrated;
-  static MotionSensorInfo get gravity => _currentBundle.gravity;
-  static MotionSensorInfo get linearAcceleration => _currentBundle.linearAcceleration;
-  static MotionSensorInfo get rotationVector => _currentBundle.rotationVector;
-  static MotionSensorInfo get gameRotationVector => _currentBundle.gameRotationVector;
-  static MotionSensorInfo get significantMotion => _currentBundle.significantMotion;
+  static StreamSubscription? _subscription;
 
-  /// Fetch and update the global static state.
-  static Future<MotionSensorBundle> getAllSensors() async {
-    final Map<dynamic, dynamic>? data = await _channel.invokeMethod('getAllMotionSensors');
-    _currentBundle = MotionSensorBundle.fromMap(data ?? {});
-    return _currentBundle;
+  // Direct static access
+  static MotionSensorInfo get accelerometer => notifier.value.accelerometer;
+  static MotionSensorInfo get gyroscope => notifier.value.gyroscope;
+  static MotionSensorInfo get gravity => notifier.value.gravity;
+  static MotionSensorInfo get linearAcceleration => notifier.value.linearAcceleration;
+  static MotionSensorInfo get rotationVector => notifier.value.rotationVector;
+  static MotionSensorInfo get gameRotationVector => notifier.value.gameRotationVector;
+  static MotionSensorInfo get accelerometerUncalibrated => notifier.value.accelerometerUncalibrated;
+  static MotionSensorInfo get gyroscopeUncalibrated => notifier.value.gyroscopeUncalibrated;
+  static MotionSensorInfo get significantMotion => notifier.value.significantMotion;
+
+  /// Starts listening to continuous motion sensor updates (every 0.1s).
+  static void startLiveUpdates() {
+    _subscription?.cancel();
+    _subscription = _eventChannel.receiveBroadcastStream().listen((data) {
+      if (data is Map) {
+        notifier.value = MotionSensorBundle.fromMap(data);
+      }
+    });
   }
 
-  /// Re-registers listeners, refreshes global static state, and returns updated data.
+  /// Stops stream updates to conserve battery when screen is closed.
+  static void stopLiveUpdates() {
+    _subscription?.cancel();
+    _subscription = null;
+  }
+
   static Future<MotionSensorBundle> refreshSensors() async {
     final Map<dynamic, dynamic>? data = await _channel.invokeMethod('refreshSensors');
-    _currentBundle = MotionSensorBundle.fromMap(data ?? {});
-    return _currentBundle;
+    notifier.value = MotionSensorBundle.fromMap(data ?? {});
+    return notifier.value;
   }
 }

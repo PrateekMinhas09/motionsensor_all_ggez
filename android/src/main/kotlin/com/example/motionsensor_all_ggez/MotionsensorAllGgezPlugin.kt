@@ -8,22 +8,22 @@ import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.os.Build
 import io.flutter.embedding.engine.plugins.FlutterPlugin
+import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.common.MethodChannel.MethodCallHandler
 import io.flutter.plugin.common.MethodChannel.Result
 import java.util.concurrent.ConcurrentHashMap
 
-/**
- * MotionsensorAllGgezPlugin
- * Handles queries and continuous background sampling of all Android motion sensors.
- */
-class MotionsensorAllGgezPlugin : FlutterPlugin, MethodCallHandler, SensorEventListener {
-    private lateinit var channel: MethodChannel
+class MotionsensorAllGgezPlugin : FlutterPlugin, MethodCallHandler, EventChannel.StreamHandler, SensorEventListener {
+    private lateinit var methodChannel: MethodChannel
+    private lateinit var eventChannel: EventChannel
+    private var eventSink: EventChannel.EventSink? = null
     private var sensorManager: SensorManager? = null
-    
-    // Thread-safe map to cache the latest readings for each active motion sensor type
+
     private val latestReadings = ConcurrentHashMap<Int, Map<String, Any>>()
+    private var lastEmitTime: Long = 0L
+    private val emitIntervalMs: Long = 100L // 0.1 seconds (10 Hz)
 
     private val motionSensorTypes = listOf(
         Sensor.TYPE_ACCELEROMETER,
@@ -38,34 +38,47 @@ class MotionsensorAllGgezPlugin : FlutterPlugin, MethodCallHandler, SensorEventL
     )
 
     override fun onAttachedToEngine(flutterPluginBinding: FlutterPlugin.FlutterPluginBinding) {
-        channel = MethodChannel(flutterPluginBinding.binaryMessenger, "motionsensor_all_ggez")
-        channel.setMethodCallHandler(this)
-        
+        methodChannel = MethodChannel(flutterPluginBinding.binaryMessenger, "motionsensor_all_ggez")
+        methodChannel.setMethodCallHandler(this)
+
+        eventChannel = EventChannel(flutterPluginBinding.binaryMessenger, "motionsensor_all_ggez/stream")
+        eventChannel.setStreamHandler(this)
+
         sensorManager = flutterPluginBinding.applicationContext.getSystemService(Context.SENSOR_SERVICE) as SensorManager
-        registerSensorListeners()
     }
 
     private fun registerSensorListeners() {
         val sm = sensorManager ?: return
+        // 100,000 microseconds = 100 ms = 10 Hz update frequency
+        val samplingPeriodUs = 100_000 
         for (type in motionSensorTypes) {
             val sensor = sm.getDefaultSensor(type)
             if (sensor != null) {
-                sm.registerListener(this, sensor, SensorManager.SENSOR_DELAY_NORMAL)
+                sm.registerListener(this, sensor, samplingPeriodUs)
             }
         }
     }
 
+    private fun unregisterSensorListeners() {
+        sensorManager?.unregisterListener(this)
+    }
+
+    override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+        this.eventSink = events
+        registerSensorListeners()
+    }
+
+    override fun onCancel(arguments: Any?) {
+        this.eventSink = null
+        unregisterSensorListeners()
+    }
+
     override fun onMethodCall(call: MethodCall, result: Result) {
         when (call.method) {
-            "getAllMotionSensors" -> {
-                result.success(getAllMotionSensorData())
-            }
+            "getAllMotionSensors" -> result.success(getAllMotionSensorData())
             "refreshSensors" -> {
-                // Re-register listeners to fetch fresh snapshot
-                sensorManager?.let { sm ->
-                    sm.unregisterListener(this)
-                    registerSensorListeners()
-                }
+                unregisterSensorListeners()
+                registerSensorListeners()
                 result.success(getAllMotionSensorData())
             }
             else -> result.notImplemented()
@@ -91,33 +104,18 @@ class MotionsensorAllGgezPlugin : FlutterPlugin, MethodCallHandler, SensorEventL
                     "power" to sensor.power,
                     "minDelay" to sensor.minDelay,
                     "maxDelay" to sensor.maxDelay,
-                    "reportingMode" to sensor.reportingMode
+                    "reportingMode" to sensor.reportingMode,
+                    "isDirectChannelTypeSupported" to (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && sensor.isDirectChannelTypeSupported(SensorDirectChannel.TYPE_MEMORY_FILE)),
+                    "isDynamicSensor" to (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && sensor.isDynamicSensor)
                 )
 
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    caps["isDirectChannelTypeSupported"] = sensor.isDirectChannelTypeSupported(SensorDirectChannel.TYPE_MEMORY_FILE)
-                } else {
-                    caps["isDirectChannelTypeSupported"] = false
-                }
-
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                    caps["isDynamicSensor"] = sensor.isDynamicSensor
-                } else {
-                    caps["isDynamicSensor"] = false
-                }
-
-                val sensorData = mutableMapOf<String, Any?>(
+                response[key] = mapOf(
                     "isAvailable" to true,
                     "capabilities" to caps,
                     "reading" to latestReadings[type]
                 )
-                response[key] = sensorData
             } else {
-                response[key] = mapOf(
-                    "isAvailable" to false,
-                    "capabilities" to null,
-                    "reading" to null
-                )
+                response[key] = mapOf("isAvailable" to false, "capabilities" to null, "reading" to null)
             }
         }
         return response
@@ -141,20 +139,27 @@ class MotionsensorAllGgezPlugin : FlutterPlugin, MethodCallHandler, SensorEventL
     override fun onSensorChanged(event: SensorEvent?) {
         if (event == null) return
         val floatValues = event.values.map { it.toDouble() }
-        
-        val readingMap = mapOf(
+
+        latestReadings[event.sensor.type] = mapOf(
             "values" to floatValues,
             "accuracy" to event.accuracy,
             "timestamp" to event.timestamp
         )
-        latestReadings[event.sensor.type] = readingMap
+
+        // Throttle emission to stream every 100 ms (0.1 seconds)
+        val now = System.currentTimeMillis()
+        if (now - lastEmitTime >= emitIntervalMs) {
+            lastEmitTime = now
+            eventSink?.success(getAllMotionSensorData())
+        }
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
-        channel.setMethodCallHandler(null)
-        sensorManager?.unregisterListener(this)
+        methodChannel.setMethodCallHandler(null)
+        eventChannel.setStreamHandler(null)
+        unregisterSensorListeners()
         sensorManager = null
     }
 }
