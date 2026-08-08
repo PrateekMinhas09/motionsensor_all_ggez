@@ -60,16 +60,9 @@ class SensorReading {
     required this.timestamp,
   });
 
-  /// Quick accessor for X-axis value (0.0 if empty).
   double get x => values.isNotEmpty ? values[0] : 0.0;
-
-  /// Quick accessor for Y-axis value (0.0 if empty).
   double get y => values.length > 1 ? values[1] : 0.0;
-
-  /// Quick accessor for Z-axis value (0.0 if empty).
   double get z => values.length > 2 ? values[2] : 0.0;
-
-  /// Quick accessor for W scalar value (for quaternions/rotation vectors).
   double get w => values.length > 3 ? values[3] : 0.0;
 
   factory SensorReading.fromMap(Map<dynamic, dynamic> map) {
@@ -94,6 +87,25 @@ class MotionSensorInfo {
     this.reading,
   });
 
+  // Direct property getters for static access anywhere in your app:
+  double get x => reading?.x ?? 0.0;
+  double get y => reading?.y ?? 0.0;
+  double get z => reading?.z ?? 0.0;
+  double get w => reading?.w ?? 0.0;
+  int get accuracy => reading?.accuracy ?? 0;
+  int get timestamp => reading?.timestamp ?? 0;
+
+  String get name => capabilities?.name ?? 'Unknown';
+  String get vendor => capabilities?.vendor ?? 'Unknown';
+  double get power => capabilities?.power ?? 0.0;
+  double get resolution => capabilities?.resolution ?? 0.0;
+  double get maximumRange => capabilities?.maximumRange ?? 0.0;
+  int get minDelay => capabilities?.minDelay ?? 0;
+  int get maxDelay => capabilities?.maxDelay ?? 0;
+  int get reportingMode => capabilities?.reportingMode ?? 0;
+  bool get isDirectChannelTypeSupported => capabilities?.isDirectChannelTypeSupported ?? false;
+  bool get isDynamicSensor => capabilities?.isDynamicSensor ?? false;
+
   factory MotionSensorInfo.fromMap(Map<dynamic, dynamic>? map) {
     if (map == null || map['isAvailable'] == false) {
       return MotionSensorInfo(isAvailable: false);
@@ -110,7 +122,7 @@ class MotionSensorInfo {
   }
 }
 
-/// Bundle class providing direct access to all Android Motion Sensors.
+/// Container holding sensor state data.
 class MotionSensorBundle {
   final MotionSensorInfo accelerometer;
   final MotionSensorInfo accelerometerUncalibrated;
@@ -134,6 +146,20 @@ class MotionSensorBundle {
     required this.significantMotion,
   });
 
+  factory MotionSensorBundle.empty() {
+    return MotionSensorBundle(
+      accelerometer: MotionSensorInfo(isAvailable: false),
+      accelerometerUncalibrated: MotionSensorInfo(isAvailable: false),
+      gyroscope: MotionSensorInfo(isAvailable: false),
+      gyroscopeUncalibrated: MotionSensorInfo(isAvailable: false),
+      gravity: MotionSensorInfo(isAvailable: false),
+      linearAcceleration: MotionSensorInfo(isAvailable: false),
+      rotationVector: MotionSensorInfo(isAvailable: false),
+      gameRotationVector: MotionSensorInfo(isAvailable: false),
+      significantMotion: MotionSensorInfo(isAvailable: false),
+    );
+  }
+
   factory MotionSensorBundle.fromMap(Map<dynamic, dynamic> map) {
     return MotionSensorBundle(
       accelerometer: MotionSensorInfo.fromMap(map['accelerometer']),
@@ -149,19 +175,35 @@ class MotionSensorBundle {
   }
 }
 
-/// Main entry point for `motionsensor_all_ggez`.
+/// Global static interface for `motionsensor_all_ggez`.
 class MotionSensorAllGgez {
   static const MethodChannel _channel = MethodChannel('motionsensor_all_ggez');
 
-  /// Fetches capabilities and current readings for all motion sensors at once.
+  // Internal static cache
+  static MotionSensorBundle _currentBundle = MotionSensorBundle.empty();
+
+  // Direct Static Getters: Type `MotionSensorAllGgez.accelerometer.x` anywhere!
+  static MotionSensorInfo get accelerometer => _currentBundle.accelerometer;
+  static MotionSensorInfo get accelerometerUncalibrated => _currentBundle.accelerometerUncalibrated;
+  static MotionSensorInfo get gyroscope => _currentBundle.gyroscope;
+  static MotionSensorInfo get gyroscopeUncalibrated => _currentBundle.gyroscopeUncalibrated;
+  static MotionSensorInfo get gravity => _currentBundle.gravity;
+  static MotionSensorInfo get linearAcceleration => _currentBundle.linearAcceleration;
+  static MotionSensorInfo get rotationVector => _currentBundle.rotationVector;
+  static MotionSensorInfo get gameRotationVector => _currentBundle.gameRotationVector;
+  static MotionSensorInfo get significantMotion => _currentBundle.significantMotion;
+
+  /// Fetch and update the global static state.
   static Future<MotionSensorBundle> getAllSensors() async {
     final Map<dynamic, dynamic>? data = await _channel.invokeMethod('getAllMotionSensors');
-    return MotionSensorBundle.fromMap(data ?? {});
+    _currentBundle = MotionSensorBundle.fromMap(data ?? {});
+    return _currentBundle;
   }
 
-  /// Triggers a listener refresh and fetches updated capability and reading data.
+  /// Re-registers listeners, refreshes global static state, and returns updated data.
   static Future<MotionSensorBundle> refreshSensors() async {
     final Map<dynamic, dynamic>? data = await _channel.invokeMethod('refreshSensors');
-    return MotionSensorBundle.fromMap(data ?? {});
+    _currentBundle = MotionSensorBundle.fromMap(data ?? {});
+    return _currentBundle;
   }
 }

@@ -16,7 +16,7 @@ import java.util.concurrent.ConcurrentHashMap
 
 /**
  * MotionsensorAllGgezPlugin
- * Handles queries and continuous sampling of all Android motion sensors.
+ * Handles queries and continuous background sampling of all Android motion sensors.
  */
 class MotionsensorAllGgezPlugin : FlutterPlugin, MethodCallHandler, SensorEventListener {
     private lateinit var channel: MethodChannel
@@ -61,7 +61,7 @@ class MotionsensorAllGgezPlugin : FlutterPlugin, MethodCallHandler, SensorEventL
                 result.success(getAllMotionSensorData())
             }
             "refreshSensors" -> {
-                // Re-register listeners and return fresh snapshot
+                // Re-register listeners to fetch fresh snapshot
                 sensorManager?.let { sm ->
                     sm.unregisterListener(this)
                     registerSensorListeners()

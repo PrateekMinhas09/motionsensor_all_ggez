@@ -17,21 +17,12 @@ void main() {
             'capabilities': {
               'name': 'Mock Accelerometer',
               'vendor': 'GGEZ Tech',
-              'type': 1,
-              'stringType': 'android.sensor.accelerometer',
-              'resolution': 0.001,
-              'maximumRange': 78.4,
               'power': 0.25,
-              'minDelay': 10000,
-              'maxDelay': 200000,
-              'reportingMode': 0,
-              'isDirectChannelTypeSupported': false,
-              'isDynamicSensor': false,
             },
             'reading': {
-              'values': [0.12, 9.81, 0.05],
+              'values': [1.23, 9.81, -0.45],
               'accuracy': 3,
-              'timestamp': 1234567890,
+              'timestamp': 99999,
             }
           }
         };
@@ -45,20 +36,15 @@ void main() {
         .setMockMethodCallHandler(channel, null);
   });
 
-  test('getAllSensors parses accelerometer parameters correctly', () async {
-    final bundle = await MotionSensorAllGgez.getAllSensors();
-    
-    expect(bundle.accelerometer.isAvailable, true);
-    expect(bundle.accelerometer.capabilities?.vendor, 'GGEZ Tech');
-    expect(bundle.accelerometer.reading?.x, 0.12);
-    expect(bundle.accelerometer.reading?.y, 9.81);
-    expect(bundle.accelerometer.reading?.z, 0.05);
-  });
+  test('Direct static property access works across any class', () async {
+    await MotionSensorAllGgez.refreshSensors();
 
-  test('refreshSensors executes and updates bundle', () async {
-    final bundle = await MotionSensorAllGgez.refreshSensors();
-    
-    expect(bundle.accelerometer.isAvailable, true);
-    expect(bundle.accelerometer.capabilities?.name, 'Mock Accelerometer');
+    // Access properties directly on MotionSensorAllGgez
+    expect(MotionSensorAllGgez.accelerometer.isAvailable, true);
+    expect(MotionSensorAllGgez.accelerometer.vendor, 'GGEZ Tech');
+    expect(MotionSensorAllGgez.accelerometer.x, 1.23);
+    expect(MotionSensorAllGgez.accelerometer.y, 9.81);
+    expect(MotionSensorAllGgez.accelerometer.z, -0.45);
+    expect(MotionSensorAllGgez.accelerometer.power, 0.25);
   });
 }
