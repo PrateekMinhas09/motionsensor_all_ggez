@@ -1,3 +1,10 @@
+## 1.0.3
+
+* added magnetometer and compass readings
+
+
+
+
 ## 1.0.2
 
 * Updated for live reading

@@ -25,6 +25,14 @@ class MotionsensorAllGgezPlugin : FlutterPlugin, MethodCallHandler, EventChannel
     private var lastEmitTime: Long = 0L
     private val emitIntervalMs: Long = 100L // 0.1 seconds (10 Hz)
 
+    // For compass orientation matrix calculation
+    private val gravityValues = FloatArray(3)
+    private val magneticValues = FloatArray(3)
+    private var hasGravity = false
+    private var hasMagnetic = false
+    private var compassHeadingDegrees = 0.0
+    private var compassAccuracy = 0
+
     private val motionSensorTypes = listOf(
         Sensor.TYPE_ACCELEROMETER,
         Sensor.TYPE_ACCELEROMETER_UNCALIBRATED,
@@ -34,7 +42,8 @@ class MotionsensorAllGgezPlugin : FlutterPlugin, MethodCallHandler, EventChannel
         Sensor.TYPE_LINEAR_ACCELERATION,
         Sensor.TYPE_ROTATION_VECTOR,
         Sensor.TYPE_GAME_ROTATION_VECTOR,
-        Sensor.TYPE_SIGNIFICANT_MOTION
+        Sensor.TYPE_SIGNIFICANT_MOTION,
+        Sensor.TYPE_MAGNETIC_FIELD
     )
 
     override fun onAttachedToEngine(flutterPluginBinding: FlutterPlugin.FlutterPluginBinding) {
@@ -49,8 +58,7 @@ class MotionsensorAllGgezPlugin : FlutterPlugin, MethodCallHandler, EventChannel
 
     private fun registerSensorListeners() {
         val sm = sensorManager ?: return
-        // 100,000 microseconds = 100 ms = 10 Hz update frequency
-        val samplingPeriodUs = 100_000 
+        val samplingPeriodUs = 100_000 // 100 ms (10 Hz)
         for (type in motionSensorTypes) {
             val sensor = sm.getDefaultSensor(type)
             if (sensor != null) {
@@ -118,6 +126,14 @@ class MotionsensorAllGgezPlugin : FlutterPlugin, MethodCallHandler, EventChannel
                 response[key] = mapOf("isAvailable" to false, "capabilities" to null, "reading" to null)
             }
         }
+
+        // Add calculated Compass heading data
+        response["compass"] = mapOf(
+            "isAvailable" to (hasGravity && hasMagnetic),
+            "heading" to compassHeadingDegrees,
+            "accuracy" to compassAccuracy
+        )
+
         return response
     }
 
@@ -132,6 +148,7 @@ class MotionsensorAllGgezPlugin : FlutterPlugin, MethodCallHandler, EventChannel
             Sensor.TYPE_ROTATION_VECTOR -> "rotationVector"
             Sensor.TYPE_GAME_ROTATION_VECTOR -> "gameRotationVector"
             Sensor.TYPE_SIGNIFICANT_MOTION -> "significantMotion"
+            Sensor.TYPE_MAGNETIC_FIELD -> "magnetometer"
             else -> "unknown_$type"
         }
     }
@@ -146,7 +163,31 @@ class MotionsensorAllGgezPlugin : FlutterPlugin, MethodCallHandler, EventChannel
             "timestamp" to event.timestamp
         )
 
-        // Throttle emission to stream every 100 ms (0.1 seconds)
+        // Capture data for compass calculation
+        if (event.sensor.type == Sensor.TYPE_ACCELEROMETER || event.sensor.type == Sensor.TYPE_GRAVITY) {
+            System.arraycopy(event.values, 0, gravityValues, 0, 3)
+            hasGravity = true
+        } else if (event.sensor.type == Sensor.TYPE_MAGNETIC_FIELD) {
+            System.arraycopy(event.values, 0, magneticValues, 0, 3)
+            hasMagnetic = true
+            compassAccuracy = event.accuracy
+        }
+
+        // Calculate Compass orientation relative to North
+        if (hasGravity && hasMagnetic) {
+            val r = FloatArray(9)
+            val i = FloatArray(9)
+            if (SensorManager.getRotationMatrix(r, i, gravityValues, magneticValues)) {
+                val orientation = FloatArray(3)
+                SensorManager.getOrientation(r, orientation)
+                val azimuthRad = orientation[0]
+                // Convert radians to degrees (0° to 360°)
+                val azimuthDeg = Math.toDegrees(azimuthRad.toDouble())
+                compassHeadingDegrees = (azimuthDeg + 360.0) % 360.0
+            }
+        }
+
+        // Throttle stream output to ~0.1s
         val now = System.currentTimeMillis()
         if (now - lastEmitTime >= emitIntervalMs) {
             lastEmitTime = now

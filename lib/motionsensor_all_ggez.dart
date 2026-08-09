@@ -115,6 +115,31 @@ class MotionSensorInfo {
   }
 }
 
+/// Represents North-facing compass orientation heading data (0° to 360°).
+class CompassInfo {
+  final bool isAvailable;
+  /// Heading in degrees: 0° = North, 90° = East, 180° = South, 270° = West
+  final double heading;
+  final int accuracy;
+
+  CompassInfo({
+    required this.isAvailable,
+    this.heading = 0.0,
+    this.accuracy = 0,
+  });
+
+  factory CompassInfo.fromMap(Map<dynamic, dynamic>? map) {
+    if (map == null || map['isAvailable'] == false) {
+      return CompassInfo(isAvailable: false);
+    }
+    return CompassInfo(
+      isAvailable: true,
+      heading: (map['heading'] as num?)?.toDouble() ?? 0.0,
+      accuracy: map['accuracy'] ?? 0,
+    );
+  }
+}
+
 class MotionSensorBundle {
   final MotionSensorInfo accelerometer;
   final MotionSensorInfo accelerometerUncalibrated;
@@ -125,6 +150,8 @@ class MotionSensorBundle {
   final MotionSensorInfo rotationVector;
   final MotionSensorInfo gameRotationVector;
   final MotionSensorInfo significantMotion;
+  final MotionSensorInfo magnetometer;
+  final CompassInfo compass;
 
   MotionSensorBundle({
     required this.accelerometer,
@@ -136,6 +163,8 @@ class MotionSensorBundle {
     required this.rotationVector,
     required this.gameRotationVector,
     required this.significantMotion,
+    required this.magnetometer,
+    required this.compass,
   });
 
   factory MotionSensorBundle.empty() {
@@ -149,6 +178,8 @@ class MotionSensorBundle {
       rotationVector: MotionSensorInfo(isAvailable: false),
       gameRotationVector: MotionSensorInfo(isAvailable: false),
       significantMotion: MotionSensorInfo(isAvailable: false),
+      magnetometer: MotionSensorInfo(isAvailable: false),
+      compass: CompassInfo(isAvailable: false),
     );
   }
 
@@ -163,6 +194,8 @@ class MotionSensorBundle {
       rotationVector: MotionSensorInfo.fromMap(map['rotationVector']),
       gameRotationVector: MotionSensorInfo.fromMap(map['gameRotationVector']),
       significantMotion: MotionSensorInfo.fromMap(map['significantMotion']),
+      magnetometer: MotionSensorInfo.fromMap(map['magnetometer']),
+      compass: CompassInfo.fromMap(map['compass']),
     );
   }
 }
@@ -186,6 +219,8 @@ class MotionSensorAllGgez {
   static MotionSensorInfo get accelerometerUncalibrated => notifier.value.accelerometerUncalibrated;
   static MotionSensorInfo get gyroscopeUncalibrated => notifier.value.gyroscopeUncalibrated;
   static MotionSensorInfo get significantMotion => notifier.value.significantMotion;
+  static MotionSensorInfo get magnetometer => notifier.value.magnetometer;
+  static CompassInfo get compass => notifier.value.compass;
 
   /// Starts listening to continuous motion sensor updates (every 0.1s).
   static void startLiveUpdates() {
